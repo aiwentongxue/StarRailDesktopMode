@@ -302,6 +302,19 @@ bool SRDMGameAcceptsKeyboard() {
            !IsEditing(window) && !desktop::TextInputFocused() && ForegroundMetalView();
 }
 
+bool SRDMGameReceivesScroll(id event) {
+    id window = GameInputWindow();
+    id target = Send(event, "window");
+    if (!window || (target && target != window)) return false;
+    NSArray *screens = Send(NSClassFromString(@"NSScreen"), "screens");
+    if (!screens.count) return false;
+    UIView *view = ForegroundMetalView();
+    const auto top = CGRectGetMaxY(Send<CGRect>(screens.firstObject, "frame"));
+    const auto bounds = ScreenViewport(window, view, top);
+    const auto location = Send<CGPoint>(NSClassFromString(@"NSEvent"), "mouseLocation");
+    return GameReceivesPointerAt(view, bounds, {location.x, top - location.y});
+}
+
 @interface SRDMPlayCoverHost : NSObject
 - (void)startWithImage:(const mach_header_64 *)header slide:(intptr_t)slide client:(const starrail::ClientProfile *)client;
 - (void)frame:(CADisplayLink *)displayLink;

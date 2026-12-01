@@ -1,6 +1,7 @@
 #import "Runtime.hpp"
 
 #include "UnityCodeHooks.hpp"
+#include "MapWheel.hpp"
 
 namespace {
 
@@ -508,14 +509,54 @@ void Disable(void *dropdown, void *method) {
 
 } // namespace
 
-bool SRDMInstallGraphicsSettings(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
+bool SRDMInitializeManagedUI(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
     const auto *text = SRDMFindSection(header, "__TEXT", "__text");
     if (!starrail::CheckStringAllocator(text, slide, client)) return false;
     unitySlide = slide;
     unityText = text;
     stringNewAddress = client.stringNew;
+    addresses = client.region == starrail::ClientRegion::international ? &InternationalGraphics : &MainlandGraphics;
+    return true;
+}
+
+bool SRDMZoomOpenMap(double delta, bool precise, bool deviceInverted) {
+    if (!addresses || !std::isfinite(delta) || delta == 0) return false;
+
+    static ManagedCall<void *(*)(void *, void *)> find;
+    const auto gameObjectClass = ManagedClass(UnityCore, "UnityEngine", "GameObject");
+    if (!find.code && !find.resolve(gameObjectClass, "Find", 1)) return false;
+    void *object = find.code(NewString(@"/UIRoot/Page/MapSelectPage(Clone)/AreaDetailMapPanel/"
+                                       "AreaSelectPanel/MapContainerPanel/ZoomSlider/Slider/Line"), find.method);
+    if (!object) return false;
+
+    constexpr const char *uiModule = "UnityEngine.UI.dll";
+    static ManagedCall<UnityUi::StringArgument> component;
+    static ManagedCall<bool (*)(void *, void *)> active, interactable;
+    static ManagedCall<float (*)(void *, void *)> getValue;
+    static ManagedCall<void (*)(void *, float, void *)> setValue;
+    if ((!component.code && !component.resolve(gameObjectClass, "GetComponentByName", 1)) ||
+        (!active.code && !active.resolve(ManagedClass(UnityCore, "UnityEngine", "Behaviour"),
+                                        "get_isActiveAndEnabled", 0)) ||
+        (!interactable.code && !interactable.resolve(ManagedClass(uiModule, "UnityEngine.UI", "Selectable"),
+                                                    "IsInteractable", 0))) return false;
+    if (!getValue.code || !setValue.code) {
+        const auto sliderClass = ManagedClass(uiModule, "UnityEngine.UI", "Slider");
+        if (!getValue.resolve(sliderClass, "get_normalizedValue", 0) ||
+            !setValue.resolve(sliderClass, "set_normalizedValue", 1)) return false;
+    }
+    void *slider = component.code(object, NewString(@"Slider"), component.method);
+    if (!slider || !active.code(slider, active.method) || !interactable.code(slider, interactable.method)) return false;
+    const float value = getValue.code(slider, getValue.method);
+    if (!std::isfinite(value)) return false;
+    const float zoom = desktop::MapZoomValue(value, delta, precise, deviceInverted, 0.09F);
+    if (zoom != value) setValue.code(slider, zoom, setValue.method);
+    return true;
+}
+
+bool SRDMInstallGraphicsSettings(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
+    if (!SRDMInitializeManagedUI(header, slide, client)) return false;
+    const auto *text = unityText;
     const bool international = client.region == starrail::ClientRegion::international;
-    addresses = international ? &InternationalGraphics : &MainlandGraphics;
     NSString *language = NSProcessInfo.processInfo.environment[@"POMPOMIA_UI_LANGUAGE"];
     useChineseLabels = language ? [language isEqualToString:@"zh-Hans"] : !international;
     const NSInteger saved = [NSUserDefaults.standardUserDefaults integerForKey:ScalePreference];

@@ -137,9 +137,14 @@ void GetScrollDelta(float *output) {
 
 id ReceiveScroll(id event) {
     if (!SRDMGameAcceptsKeyboard()) return event;
-    std::lock_guard lock(motionLock);
-    if (!captured || SRDMRequestedCursor().visible) return event;
+    const auto cursor = SRDMRequestedCursor();
+    const double delta = ReadEvent<CGFloat>(event, "scrollingDeltaY");
     const bool precise = ReadEvent<BOOL>(event, "hasPreciseScrollingDeltas");
+    if (cursor.known && cursor.visible && !cursor.locked && delta != 0 &&
+        ReadEvent<NSUInteger>(event, "momentumPhase") == 0 && SRDMGameReceivesScroll(event) &&
+        SRDMZoomOpenMap(delta, precise, ReadEvent<BOOL>(event, "isDirectionInvertedFromDevice"))) return nil;
+    std::lock_guard lock(motionLock);
+    if (!captured || cursor.visible) return event;
     const double multiplier = precise ? 1.0 / 16.0 : 1.0;
     scroll.add(ReadEvent<CGFloat>(event, "scrollingDeltaX") * multiplier,
                ReadEvent<CGFloat>(event, "scrollingDeltaY") * multiplier);
@@ -209,6 +214,7 @@ bool SRDMInstallMouse(const mach_header_64 &image, intptr_t slide, const starrai
     mouseMonitor = reinterpret_cast<id (*)(Class, SEL, uint64_t, id)>(objc_msgSend)(
         events, addMonitor, MotionEvents | ButtonEvents | ScrollEvent, handle);
     if (!mouseMonitor) return false;
+    SRDMInitializeManagedUI(image, slide, client);
 
     originalAxis = reinterpret_cast<AxisGetter>(axes[0]);
     originalRawAxis = reinterpret_cast<AxisGetter>(axes[1]);

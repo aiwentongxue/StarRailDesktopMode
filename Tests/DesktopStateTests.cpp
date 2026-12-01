@@ -1,3 +1,5 @@
+#include "MapWheel.hpp"
+#include <limits>
 #include "ClientProfile.hpp"
 #include "DesktopState.hpp"
 #include "KeyboardState.hpp"
@@ -9,6 +11,17 @@
 #include <vector>
 
 int main() {
+    const auto zoom = [](float current, double delta, bool precise = false, bool inverted = false) {
+        return desktop::MapZoomValue(current, delta, precise, inverted, 0.08F);
+    };
+    assert(std::abs(zoom(0.5F, 1) - 0.58F) < 0.0001F);
+    assert(std::abs(zoom(0.5F, -1) - 0.42F) < 0.0001F);
+    assert(zoom(0.5F, -32, true, true) == zoom(0.5F, 1));
+    assert(zoom(0.5F, 32, true) == zoom(0.5F, 1));
+    assert(zoom(0.5F, 200) == zoom(0.5F, 3));
+    assert(zoom(0.99F, 1) == 1.0F && zoom(0.01F, -1) == 0.0F);
+    assert(zoom(0.5F, std::numeric_limits<double>::infinity()) == 0.5F);
+
     using namespace starrail;
 
     for (const auto *profile : SupportedClients) {

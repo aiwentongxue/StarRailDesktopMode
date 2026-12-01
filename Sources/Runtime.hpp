@@ -28,6 +28,9 @@ bool SRDMInstallMouse(const mach_header_64 &verifiedImage, intptr_t slide, const
 void SRDMSetCameraMouseCapture(bool enabled, double gain, CGPoint warp = CGPointZero);
 bool SRDMInstallKeyboard(const mach_header_64 &verifiedImage, intptr_t slide, const starrail::ClientProfile &client);
 bool SRDMGameAcceptsKeyboard(void);
+bool SRDMGameReceivesScroll(id event);
+bool SRDMInitializeManagedUI(const mach_header_64 &image, intptr_t slide, const starrail::ClientProfile &client);
+bool SRDMZoomOpenMap(double delta, bool precise, bool deviceInverted);
 void SRDMReleaseKeyboard(void);
 bool SRDMSendMouseButton(unsigned button, bool down);
 
