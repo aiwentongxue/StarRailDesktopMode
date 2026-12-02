@@ -1,4 +1,10 @@
-# 国服 4.7.0 真机验证
+# StarRailDesktopMode 验证记录
+
+## 0.1.6
+
+在 Apple M2 Max 和 macOS 27.3 上，将发布版 dylib 加载到 PomPomia 的隔离国服 4.7.0 副本。将副本的构建标记改为 2 以进入自动识别路径。日志确认桌面布局、原生键鼠、轮盘鼠标位置、光标与画质入口已加载。本轮覆盖启动与入口校验，登录后的渲染尺寸、国际服实测与 PlayCover 导入后复测待进行。
+
+## 国服 4.7.0 的早期真机验证
 
 环境为 M2 Max、macOS 27.3、PlayCover 3.1.0，使用国服 iOS 4.7.0 build 1。国服 UnityFramework UUID 为 `264C6E79-85C7-308E-B9F9-CC36EF18ACBB`。
 

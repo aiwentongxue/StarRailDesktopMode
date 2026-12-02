@@ -7,3 +7,7 @@ mkdir -p "$output_dir"
 xcrun clang++ -std=c++17 -Wall -Wextra -Werror -I"$project_dir/Sources" \
     "$project_dir/Tests/DesktopStateTests.cpp" -o "$output_dir/DesktopStateTests"
 "$output_dir/DesktopStateTests"
+
+xcrun clang++ -std=c++20 -Wall -Wextra -Werror -I"$project_dir/Sources" \
+    "$project_dir/Tests/DesktopCompatibilityTests.cpp" -o "$output_dir/DesktopCompatibilityTests"
+"$output_dir/DesktopCompatibilityTests"

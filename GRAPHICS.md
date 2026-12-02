@@ -35,7 +35,7 @@ Temporal 需要系统支持 Apple MetalFX Temporal，并且当前渲染通道提
 
 ## 实现
 
-- `PlayCoverHost.mm` 通过 bundle ID、版本、构建号和 UnityFramework 的 Mach-O UUID 验证客户端。两服的构建标识见 `Sources/ClientProfile.hpp`。图形入口使用各服的地址表并逐项校验 ARM64 方法序言。以下地址示例来自国服构建。
+- `PlayCoverHost.mm` 通过 Bundle ID、版本、构建号和 UnityFramework 的 Mach-O UUID 查找已知构建。自动适配路径验证画质菜单、相机和后处理之间的调用关系，并读取 Spatial 使用的字段位置。以下地址示例来自 4.7.0 国服构建。
 - `GraphicsSettings.mm` 根据图像页的 Unity 对象层级、行索引和原始选项识别分辨率与渲染精度行。分辨率优先读当前游戏视图的 `CAMetalLayer.drawableSize`，游戏视图暂不可取时读取 Unity `Screen` 尺寸。通过原生 `Text.set_text` 更新文字。Dropdown Show 拦截该行的展开请求。图像页打开期间随输出尺寸更新。
 - 渲染精度打开时，临时替换原生下拉列表的四条标签和选中索引。选项点击经原生 `OnSelectItem` 进入，插件单独保存倍率。关闭菜单时游戏的选项数据仍由原来的绑定管理。
 - MetalFX 使用 IL2CPP 分配的临时数组生成三个原生 Toggle，设置最终的显示文案。弹层按最后一个选项的实际边界贴到 MetalFX 行上方，避开设置页底部裁切。
@@ -53,7 +53,7 @@ Temporal 需要系统支持 Apple MetalFX Temporal，并且当前渲染通道提
 
 ```sh
 ./Scripts/test.sh
-SRDM_CURSOR_PNG="$PWD/崩坏：星穹铁道.png" ./Scripts/build.sh
+./Scripts/build.sh
 ```
 
-在源码仓库根目录运行，生成 `.build/libStarRailDesktopMode.dylib`。不内置光标时可直接运行 `./Scripts/build.sh`。换客户端版本时重新定位菜单、主相机和后处理入口，核对原生对象路径及字段后更新构建标识和 Hook 序言。使用同一场景核对四档场景颜色、深度及运动矢量的像素尺寸，再验证三种放大模式、窗口与全屏输出以及重启后的选项状态。
+在源码仓库根目录运行，生成 `.build/libStarRailDesktopMode.dylib`。要内置光标，可以通过 `SRDM_CURSOR_PNG` 指定 64×64 PNG。客户端更新后，自动识别路径会核对菜单、主相机、后处理入口和字段。校验失败时保留游戏原本的图形设置。验证新的客户端时，用同一场景核对四档场景颜色、深度及运动矢量的像素尺寸，再验证三种放大模式、窗口与全屏输出以及重启后的选项状态。

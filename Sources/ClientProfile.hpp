@@ -18,6 +18,7 @@ struct ClientProfile {
     uint32_t stringNewInstruction;
     uintptr_t populateText;
     std::u16string_view loginVersionPrefix;
+    bool adaptive = false;
 };
 
 inline constexpr ClientProfile China470{

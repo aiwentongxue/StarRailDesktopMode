@@ -5,10 +5,12 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#include "AdaptiveCompatibility.hpp"
 #include "DesktopState.hpp"
 #include "TextInputFocus.hpp"
 #include <array>
 #include <cstring>
+#include <string>
 #include <type_traits>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -269,12 +271,39 @@ UnityImage FindVerifiedUnityImage() {
                 std::array<uint8_t, 16> uuid{};
                 std::memcpy(uuid.data(), reinterpret_cast<const uuid_command *>(item)->uuid, uuid.size());
                 NSBundle *bundle = NSBundle.mainBundle;
-                if (const auto *profile = starrail::FindClient(bundle.bundleIdentifier.UTF8String ?: "",
-                    [[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] UTF8String] ?: "",
-                    [[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] UTF8String] ?: "", uuid)) {
-                    return {header, _dyld_get_image_vmaddr_slide(i), profile};
+                NSString *versionValue = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+                NSString *buildValue = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+                if (![versionValue isKindOfClass:NSString.class] || ![buildValue isKindOfClass:NSString.class])
+                    return {};
+                const std::string_view bundleID = bundle.bundleIdentifier.UTF8String ?: "";
+                const std::string_view version = versionValue.UTF8String ?: "";
+                const std::string_view build = buildValue.UTF8String ?: "";
+                const auto slide = _dyld_get_image_vmaddr_slide(i);
+                if (const auto *profile = starrail::FindClient(bundleID, version, build, uuid)) {
+                    return {header, slide, profile};
                 }
-                return {};
+                const bool mainland = bundleID == starrail::China470.bundleID;
+                if (!mainland && bundleID != starrail::International470.bundleID) return {};
+                const auto code = starrail::UnityText(SRDMFindSection(*header, "__TEXT", "__text"), slide);
+                using namespace starrail::compatibility;
+                using desktop::compat::FindUnique;
+                const auto populate = FindUnique(code, TextPopulate);
+                const auto allocate = FindUnique(code, StringNew);
+                if (!populate || !allocate) return {};
+                static const std::string gameVersion(version);
+                static const std::string gameBuild(build);
+                static const std::u16string prefix = [mainland] {
+                    std::u16string value = mainland ? u"CNPRODiOS" : u"OSPRODiOS";
+                    value.append(gameVersion.begin(), gameVersion.end());
+                    value += u"_D";
+                    return value;
+                }();
+                static const starrail::ClientProfile adaptive{
+                    mainland ? starrail::ClientRegion::mainland : starrail::ClientRegion::international,
+                    mainland ? starrail::China470.bundleID : starrail::International470.bundleID,
+                    gameVersion, gameBuild, uuid, *allocate, code.at(*allocate).value_or(0), *populate, prefix, true,
+                };
+                return {header, slide, &adaptive};
             }
             cursor += item->cmdsize;
             remaining -= item->cmdsize;

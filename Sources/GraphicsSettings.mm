@@ -1,18 +1,13 @@
 #import "Runtime.hpp"
 
+#include "AdaptiveCompatibility.hpp"
+#include "GraphicsCompatibility.hpp"
 #include "UnityCodeHooks.hpp"
 #include "MapWheel.hpp"
 
 namespace {
 
-struct GraphicsAddresses {
-    uintptr_t refresh, show, setValue, disable, select;
-    uintptr_t applyCamera, activePipeline, roundSceneDimension, configureCamera, buildPostProcessing;
-    uintptr_t classMethods, methodName, methodParameterCount, domain, openAssembly, assemblyImage, classFromName;
-    uintptr_t componentTransform, transformParent, siblingIndex, screenWidth, screenHeight;
-    uintptr_t textSet, optionTextSet, rect, transformPoint, position, setPosition, gameObjectTransform;
-    uintptr_t allocateArray, writeBarrier;
-};
+using starrail::GraphicsAddresses;
 
 constexpr GraphicsAddresses MainlandGraphics{
     .refresh = 0xf1ca830, .show = 0xf1cc384, .setValue = 0xf1cb4f8, .disable = 0xf1cb928, .select = 0xf1cdc50,
@@ -54,6 +49,8 @@ using BuildPostProcessingMethod = void (*)(void *, void *, void *);
 intptr_t unitySlide;
 const section_64 *unityText;
 const GraphicsAddresses *addresses;
+std::optional<GraphicsAddresses> adaptiveManagedAddresses;
+std::optional<GraphicsAddresses> adaptiveGraphicsAddresses;
 uintptr_t stringNewAddress;
 DropdownMethod originalRefresh, originalShow, originalDisable;
 SetValueMethod originalSetValue;
@@ -116,16 +113,29 @@ template <typename Fn> struct ManagedCall {
     void *method = nullptr;
 
     bool resolve(void *klass, const char *name, int count) {
-        method = ManagedMethod(klass, name, count);
-        if (!method) return false;
-        const auto entry = Field<uintptr_t>(method, sizeof(void *));
+        const auto candidate = ManagedMethod(klass, name, count);
+        if (!candidate) return false;
+        const auto entry = Field<uintptr_t>(candidate, sizeof(void *));
         if (!starrail::SectionContains(unityText, entry - unitySlide, sizeof(uint32_t))) return false;
+        method = candidate;
         code = reinterpret_cast<Fn>(entry);
         return true;
     }
 };
 
 constexpr const char *UnityCore = "UnityEngine.CoreModule.dll";
+constexpr const char *UnityUI = "UnityEngine.UI.dll";
+
+template <typename Fn>
+bool BindUnityMethod(ManagedCall<Fn> &call, uintptr_t knownAddress, const char *type, const char *method,
+                     int parameters, const char *module = UnityCore, const char *nameSpace = "UnityEngine") {
+    if (call.code) return true;
+    if (knownAddress) {
+        call.code = Unity<Fn>(knownAddress);
+        return true;
+    }
+    return call.resolve(ManagedClass(module, nameSpace, type), method, parameters);
+}
 
 struct UnityUi {
     using Receiver = void *(*)(void *, void *);
@@ -166,10 +176,12 @@ void *Option(void *list, size_t index) {
 }
 
 int SettingsRowIndex(void *dropdown, void **rowContents = nullptr) {
-    if (!ui.resolve()) return -1;
-    const auto getTransform = Unity<UnityUi::Receiver>(addresses->componentTransform);
-    const auto parent = Unity<UnityUi::Receiver>(addresses->transformParent);
-    void *node = getTransform(dropdown, nullptr);
+    static ManagedCall<UnityUi::Receiver> transform, parent;
+    static ManagedCall<int (*)(void *, void *)> sibling;
+    if (!ui.resolve() || !BindUnityMethod(transform, addresses->componentTransform, "Component", "get_transform", 0) ||
+        !BindUnityMethod(parent, addresses->transformParent, "Transform", "get_parent", 0) ||
+        !BindUnityMethod(sibling, addresses->siblingIndex, "Transform", "GetSiblingIndex", 0)) return -1;
+    void *node = transform.code(dropdown, transform.method);
     const NSArray<NSString *> *path = @[@"DropDownPanelPC", @"FuctionArea", @"Contents", @"Root",
                                          @"SettingInfoRow(Clone)", @"Content", @"Viewport"];
     void *contents = nullptr;
@@ -178,8 +190,8 @@ int SettingsRowIndex(void *dropdown, void **rowContents = nullptr) {
         if (![ui.name(node) isEqualToString:component]) return -1;
         if ([component isEqualToString:@"Contents"]) contents = node;
         if ([component isEqualToString:@"SettingInfoRow(Clone)"])
-            index = Unity<int (*)(void *, void *)>(addresses->siblingIndex)(node, nullptr);
-        node = parent(node, nullptr);
+            index = sibling.code(node, sibling.method);
+        node = parent.code(node, parent.method);
     }
     if (rowContents) *rowContents = contents;
     return index;
@@ -255,14 +267,26 @@ void CheckMetalSupport() {
 CGSize GameOutput() {
     const CGSize drawable = SRDMGameDrawableSize();
     if (drawable.width > 0 && drawable.height > 0) return drawable;
-    return CGSizeMake(Unity<int (*)(void *)>(addresses->screenWidth)(nullptr),
-                      Unity<int (*)(void *)>(addresses->screenHeight)(nullptr));
+    static ManagedCall<int (*)(void *)> width, height;
+    if (!BindUnityMethod(width, addresses->screenWidth, "Screen", "get_width", 0) ||
+        !BindUnityMethod(height, addresses->screenHeight, "Screen", "get_height", 0)) return CGSizeZero;
+    return CGSizeMake(width.code(width.method), height.code(height.method));
 }
 
 void SetText(void *text, NSString *caption) {
-    if (!text || [ManagedString(Field<void *>(text, 0xf0)) isEqualToString:caption]) return;
+    if (!text) return;
+    void *current;
+    if (addresses->textSet) {
+        current = Field<void *>(text, 0xf0);
+    } else {
+        if (!BindUnityMethod(ui.textValue, 0, "Text", "get_text", 0, UnityUI, "UnityEngine.UI")) return;
+        current = ui.textValue.code(text, ui.textValue.method);
+    }
+    if ([ManagedString(current) isEqualToString:caption]) return;
+    static ManagedCall<void (*)(void *, void *, void *)> set;
+    if (!BindUnityMethod(set, addresses->textSet, "Text", "set_text", 1, UnityUI, "UnityEngine.UI")) return;
     void *managed = NewString(caption);
-    if (managed) Unity<void (*)(void *, void *, void *)>(addresses->textSet)(text, managed, nullptr);
+    if (managed) set.code(text, managed, set.method);
 }
 
 void SetCaption(void *dropdown, NSString *caption) {
@@ -341,26 +365,32 @@ struct Rect { float x, y, width, height; };
 void PlaceMetalPopupAbove(void *dropdown, void *lastItem) {
     void *popup = Field<void *>(dropdown, 0x158);
     if (!popup || !lastItem) return;
-    const auto getRect = Unity<Rect(*)(void *)>(addresses->rect);
-    const auto transformPoint = Unity<Vector3(*)(void *, Vector3)>(addresses->transformPoint);
-    const auto getPosition = Unity<Vector3(*)(void *)>(addresses->position);
-    const auto setPosition = Unity<void(*)(void *, Vector3)>(addresses->setPosition);
-    const auto componentTransform = Unity<UnityUi::Receiver>(addresses->componentTransform);
-    void *popupTransform = Unity<UnityUi::Receiver>(addresses->gameObjectTransform)(popup, nullptr);
-    void *sourceTransform = componentTransform(dropdown, nullptr);
+    static ManagedCall<Rect (*)(void *, void *)> rect;
+    static ManagedCall<Vector3 (*)(void *, Vector3, void *)> transformPoint;
+    static ManagedCall<Vector3 (*)(void *, void *)> getPosition;
+    static ManagedCall<void (*)(void *, Vector3, void *)> setPosition;
+    static ManagedCall<UnityUi::Receiver> componentTransform, objectTransform;
+    if (!BindUnityMethod(rect, addresses->rect, "RectTransform", "get_rect", 0) ||
+        !BindUnityMethod(transformPoint, addresses->transformPoint, "Transform", "TransformPoint", 1) ||
+        !BindUnityMethod(getPosition, addresses->position, "Transform", "get_position", 0) ||
+        !BindUnityMethod(setPosition, addresses->setPosition, "Transform", "set_position", 1) ||
+        !BindUnityMethod(componentTransform, addresses->componentTransform, "Component", "get_transform", 0) ||
+        !BindUnityMethod(objectTransform, addresses->gameObjectTransform, "GameObject", "get_transform", 0)) return;
+    void *popupTransform = objectTransform.code(popup, objectTransform.method);
+    void *sourceTransform = componentTransform.code(dropdown, componentTransform.method);
     void *lastTransform = Field<void *>(lastItem, 0x28);
     if (!popupTransform || !sourceTransform || !lastTransform) return;
 
     // The clone's RectTransform can be taller than its populated list.
     // Align the visible last item with the top edge of the MetalFX row.
-    const Rect source = getRect(sourceTransform);
-    const Rect last = getRect(lastTransform);
+    const Rect source = rect.code(sourceTransform, rect.method);
+    const Rect last = rect.code(lastTransform, rect.method);
     if (!(source.height > 0 && last.height > 0)) return;
-    const auto sourceTop = transformPoint(sourceTransform, {0, source.y + source.height + 2, 0});
-    const auto lastBottom = transformPoint(lastTransform, {0, last.y, 0});
-    auto position = getPosition(popupTransform);
+    const auto sourceTop = transformPoint.code(sourceTransform, {0, source.y + source.height + 2, 0}, transformPoint.method);
+    const auto lastBottom = transformPoint.code(lastTransform, {0, last.y, 0}, transformPoint.method);
+    auto position = getPosition.code(popupTransform, getPosition.method);
     position.y += sourceTop.y - lastBottom.y;
-    setPosition(popupTransform, position);
+    setPosition.code(popupTransform, position, setPosition.method);
 }
 
 void FinishMetalPopup(void *dropdown, int count) {
@@ -428,12 +458,12 @@ void Select(void *dropdown, void *item, void *method) {
 
 void BuildPostProcessing(void *renderer, void *commands, void *method) {
     auto *pipeline = nativeMetalSupported ? Unity<void *(*)()>(addresses->activePipeline)() : nullptr;
-    void *quality = pipeline ? Field<void *>(pipeline, 0x38) : nullptr;
+    void *quality = pipeline ? Field<void *>(pipeline, addresses->pipelineQuality) : nullptr;
     if (!quality) {
         originalBuildPostProcessing(renderer, commands, method);
         return;
     }
-    uint8_t &enableSpatial = Field<uint8_t>(quality, 0x1f);
+    uint8_t &enableSpatial = Field<uint8_t>(quality, addresses->spatialEnabled);
     const uint8_t native = enableSpatial;
     enableSpatial = metalMode != MetalMode::Off;
     originalBuildPostProcessing(renderer, commands, method);
@@ -509,13 +539,55 @@ void Disable(void *dropdown, void *method) {
 
 } // namespace
 
+static std::optional<GraphicsAddresses> ResolveManagedUI(const section_64 *section, intptr_t slide,
+                                                           uint32_t allocator) {
+    using namespace starrail::compatibility;
+    using namespace desktop::compat;
+    const auto text = starrail::UnityText(section, slide);
+    if (allocator < 0x208 ||
+        !MatchesAt(text, ManagedClassMethods, allocator - 0x1d4) ||
+        !MatchesAt(text, ManagedMethodCount, allocator - 0x94) ||
+        text.at(allocator - 0x150) != 0xaa0103e0u) return std::nullopt;
+    const auto valid = [&](uint32_t offset, std::span<const uint32_t> expected) {
+        const auto site = allocator - offset;
+        const auto target = BranchTarget(text, site);
+        if (!target || (text.at(site).value_or(0) & 0xfc000000) != 0x14000000) return false;
+        for (size_t i = 0; i < expected.size(); ++i) {
+            if (text.at(*target + i * sizeof(uint32_t)) != expected[i]) return false;
+        }
+        return true;
+    };
+    if (!valid(0x208, std::array{0xf9400408u, 0xd29fc529u, 0xf2b8ee09u}) ||
+        !valid(0x1e4, std::array{0x140013d1u, 0xa9be4ff4u, 0xa9017bfdu}) ||
+        !valid(0x1d4, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu, 0xaa0103f3u}) ||
+        !valid(0x154, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu}) ||
+        !valid(0x14c, std::array{0xd10143ffu, 0xa9015ff8u, 0xa90257f6u, 0xa9034ff4u}) ||
+        !valid(0xa4, std::array{0xf9401808u, 0xb4000148u, 0xf9400508u, 0xd281e169u}) ||
+        !valid(0x94, std::array{0x3940b800u, 0xd65f03c0u})) return std::nullopt;
+    GraphicsAddresses result{};
+    result.classMethods = allocator - 0x1d4;
+    result.methodName = allocator - 0xa4;
+    result.methodParameterCount = allocator - 0x94;
+    result.domain = allocator - 0x154;
+    result.openAssembly = allocator - 0x150;
+    result.assemblyImage = allocator - 0x208;
+    result.classFromName = allocator - 0x1e4;
+    return result;
+}
+
 bool SRDMInitializeManagedUI(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
     const auto *text = SRDMFindSection(header, "__TEXT", "__text");
     if (!starrail::CheckStringAllocator(text, slide, client)) return false;
     unitySlide = slide;
     unityText = text;
     stringNewAddress = client.stringNew;
-    addresses = client.region == starrail::ClientRegion::international ? &InternationalGraphics : &MainlandGraphics;
+    if (client.adaptive) {
+        if (!adaptiveManagedAddresses) adaptiveManagedAddresses = ResolveManagedUI(text, slide, client.stringNew);
+        if (!adaptiveManagedAddresses) return false;
+        addresses = adaptiveGraphicsAddresses ? &*adaptiveGraphicsAddresses : &*adaptiveManagedAddresses;
+    } else {
+        addresses = client.region == starrail::ClientRegion::international ? &InternationalGraphics : &MainlandGraphics;
+    }
     return true;
 }
 
@@ -555,6 +627,14 @@ bool SRDMZoomOpenMap(double delta, bool precise, bool deviceInverted) {
 
 bool SRDMInstallGraphicsSettings(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
     if (!SRDMInitializeManagedUI(header, slide, client)) return false;
+    if (client.adaptive) {
+        adaptiveGraphicsAddresses = starrail::ResolveGraphics(starrail::UnityText(unityText, slide), *addresses);
+        if (!adaptiveGraphicsAddresses) {
+            NSLog(@"[StarRailDesktopMode] adaptive graphics signatures did not match");
+            return false;
+        }
+        addresses = &*adaptiveGraphicsAddresses;
+    }
     const auto *text = unityText;
     const bool international = client.region == starrail::ClientRegion::international;
     NSString *language = NSProcessInfo.processInfo.environment[@"POMPOMIA_UI_LANGUAGE"];

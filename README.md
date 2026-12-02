@@ -1,6 +1,6 @@
 # StarRailDesktopMode
 
-StarRailDesktopMode 在 PlayCover 里启用《崩坏：星穹铁道》iOS 客户端自带的 PC 键鼠布局。支持国服和国际服 4.7.0（构建 1），需要 Apple Silicon 和带有用户插件功能的 PlayCover。插件以独立的 arm64 Mac Catalyst dylib 交付，源码按 MIT 授权。
+StarRailDesktopMode 在 PlayCover 里启用《崩坏：星穹铁道》iOS 客户端自带的 PC 键鼠布局。保留国服和国际服 4.7.0（构建 1）的配置，并可在新版中自动定位通过校验的入口。需要 Apple Silicon 和带有用户插件功能的 PlayCover。插件以独立的 arm64 Mac Catalyst dylib 交付，源码按 MIT 授权。
 
 编辑手机号、短信验证码、账号或密码时，登录表单接收键盘输入。离开输入框后，游戏恢复桌面键盘操作。
 
@@ -65,6 +65,6 @@ log stream --style compact --predicate 'process == "hkrpg" AND eventMessage CONT
 
 ## 实现参考
 
-客户端适配校验区服、版本、构建号、UnityFramework UUID 和原生输入入口，再启用游戏的桌面布局。宿主通过 UIKit 和 AppKit 读取视口和指针锁状态。探索时按 Unity 帧合并鼠标相对位移与滚轮增量，轮盘开启时将视口内的鼠标位置同步给游戏。镜头增益沿用 PlayCover 的灵敏度。
+已知构建通过区服、版本、构建号和 UnityFramework UUID 选择配置。其他构建通过指令特征和调用关系定位原生入口。客户端更新后，通过校验的桌面输入、光标和画质功能可继续使用。宿主通过 UIKit 和 AppKit 读取视口和指针锁状态。探索时按 Unity 帧合并鼠标相对位移与滚轮增量，轮盘开启时将视口内的鼠标位置同步给游戏。镜头增益沿用 PlayCover 的灵敏度。
 
 视口与光标做法参考 MIT 授权的 GenshinDesktopMode。插件由 PlayCover 的用户插件机制加载。[GenshinDesktopMode](https://github.com/cnSniperMike/GenshinDesktopMode) · [PlayCover 用户插件管理](https://github.com/PlayCover/PlayCover/blob/24bbed7/PlayCover/Utils/PlayTools.swift)

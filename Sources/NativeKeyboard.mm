@@ -3,6 +3,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#include "AdaptiveCompatibility.hpp"
 #include "KeyboardState.hpp"
 #include <array>
 #include <cstring>
@@ -85,8 +86,15 @@ id ReceiveEvent(id event) {
 } // namespace
 
 bool SRDMInstallKeyboard(const mach_header_64 &image, intptr_t slide, const starrail::ClientProfile &client) {
-    const uintptr_t keyEvent = client.region == starrail::ClientRegion::international ? InternationalKeyEvent : MainlandKeyEvent;
     const auto *text = SRDMFindSection(image, "__TEXT", "__text");
+    uintptr_t keyEvent = client.region == starrail::ClientRegion::international ? InternationalKeyEvent : MainlandKeyEvent;
+    uintptr_t keyCommandsEntry = KeyCommandsOffset;
+    if (client.adaptive) {
+        const auto code = starrail::UnityText(text, slide);
+        keyEvent = FindUnique(code, starrail::compatibility::NativeKeyEvent).value_or(0);
+        keyCommandsEntry = FindUnique(code, starrail::compatibility::KeyCommands).value_or(0);
+        if (!keyEvent || !keyCommandsEntry) return false;
+    }
     if (!text || text->size < sizeof(KeyEventPrologue) || keyEvent < text->addr ||
         keyEvent - text->addr > text->size - sizeof(KeyEventPrologue)) return false;
     const auto *code = reinterpret_cast<const uint32_t *>(slide + keyEvent);
@@ -95,7 +103,7 @@ bool SRDMInstallKeyboard(const mach_header_64 &image, intptr_t slide, const star
     Method keyCommands = class_getInstanceMethod(NSClassFromString(@"UnityView"), sel_registerName("keyCommands"));
     Class events = NSClassFromString(@"NSEvent");
     const SEL addMonitor = sel_registerName("addLocalMonitorForEventsMatchingMask:handler:");
-    if (!keyCommands || reinterpret_cast<uintptr_t>(method_getImplementation(keyCommands)) != slide + KeyCommandsOffset ||
+    if (!keyCommands || reinterpret_cast<uintptr_t>(method_getImplementation(keyCommands)) != slide + keyCommandsEntry ||
         ![events respondsToSelector:addMonitor]) return false;
 
     constexpr uint64_t KeyboardEvents = (1ULL << 10) | (1ULL << 11) | (1ULL << 12);

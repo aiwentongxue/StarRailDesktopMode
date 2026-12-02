@@ -1,6 +1,7 @@
 #import "Runtime.hpp"
 #import <objc/message.h>
 
+#include "AdaptiveCompatibility.hpp"
 #include "DesktopState.hpp"
 #include "UnityCodeHooks.hpp"
 #include <array>
@@ -185,9 +186,29 @@ bool SRDMInstallMouse(const mach_header_64 &image, intptr_t slide, const starrai
                      bool &radialPositionInstalled) {
     using starrail::SectionContains;
     radialPositionInstalled = false;
-    const auto &delegates = client.region == starrail::ClientRegion::international ? InternationalInput : MainlandInput;
+    auto delegates = client.region == starrail::ClientRegion::international ? InternationalInput : MainlandInput;
     const auto *text = SRDMFindSection(image, "__TEXT", "__text");
     const auto *data = SRDMFindSection(image, "__DATA", "__common");
+    if (client.adaptive) {
+        using namespace starrail::compatibility;
+        const auto code = starrail::UnityText(text, slide);
+        const auto axis = FindUnique(code, starrail::compatibility::MouseAxis);
+        const auto raw = FindUnique(code, MouseRawAxis);
+        const auto present = FindUnique(code, MousePresent);
+        const auto position = FindUnique(code, MousePosition);
+        const auto scroll = FindUnique(code, MouseScroll);
+        const auto frame = FindUnique(code, FrameCountWrapper);
+        const auto frameTarget = FindUnique(code, FrameCountTarget);
+        if (!axis || !raw || !present || !position || !scroll || !frame || !frameTarget) return false;
+        const auto pair = starrail::FindDelegatePair(data, slide, *axis, *raw, 1);
+        const auto frameSlot = starrail::ResolveDelegate(code, *frame);
+        if (!pair || !frameSlot || *pair > UINT32_MAX - 0x148) return false;
+        delegates = {*pair, *axis, *raw, *pair + 0xa8, *present, *pair + 0x140, *position,
+                     *pair + 0x148, *scroll, *frame, *frameSlot, *frameTarget, {}};
+        for (size_t i = 0; i < delegates.frameCountWords.size(); ++i) {
+            delegates.frameCountWords[i] = code.at(*frame + i * sizeof(uint32_t)).value_or(0);
+        }
+    }
     if (!SectionContains(text, delegates.frameCountWrapper, sizeof(delegates.frameCountWords)) ||
         !SectionContains(data, delegates.axisTable, 2 * sizeof(uintptr_t)) ||
         !SectionContains(data, delegates.presenceSlot, sizeof(uintptr_t)) ||

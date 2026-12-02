@@ -1,5 +1,7 @@
 #import "Runtime.hpp"
 
+#include "AdaptiveCompatibility.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -64,6 +66,31 @@ struct CursorDelegates {
     uintptr_t visibility;
     uintptr_t lock;
 };
+template<size_t N>
+std::optional<std::array<InstructionChange, N>> ResolvePredicates(
+    desktop::compat::Text text, const std::array<desktop::compat::Signature, N> &signatures,
+    const std::array<InstructionChange, N> &original, size_t predicates) {
+    std::array<InstructionChange, N> resolved{};
+    std::optional<uint32_t> target;
+    for (size_t i = 0; i < N; ++i) {
+        const auto location = FindUnique(text, signatures[i]);
+        if (!location) return std::nullopt;
+        const auto before = text.at(*location);
+        const auto following = text.at(*location + 4);
+        if (!before || !following) return std::nullopt;
+        if (i < predicates) {
+            const auto branch = BranchTarget(text, *location);
+            if (!branch || (*before & 0xfc000000) != 0x94000000 ||
+                *following != original[i].following || (target && target != branch)) return std::nullopt;
+            target = branch;
+        } else if (*before != original[i].original) {
+            return std::nullopt;
+        }
+        resolved[i] = {*location, *before, *following, original[i].replacement};
+    }
+    return resolved;
+}
+
 constexpr CursorDelegates MainlandDelegates{0x1656f118, 0x107c02e4, 0x107c032c};
 constexpr CursorDelegates InternationalDelegates{0x1664dd80, 0x107c0714, 0x107c075c};
 using CursorSetter = void (*)(int);
@@ -178,20 +205,45 @@ bool ApplyChanges(const mach_header_64 &verifiedImage, intptr_t slide,
 } // namespace
 
 bool SRDMEnableDesktopLayout(const mach_header_64 &verifiedImage, intptr_t slide, const starrail::ClientProfile &client) {
-    const auto &changes = client.region == starrail::ClientRegion::international ? InternationalLayout : MainlandLayout;
-    return ApplyChanges(verifiedImage, slide, changes);
+    if (!client.adaptive) {
+        const auto &changes = client.region == starrail::ClientRegion::international ? InternationalLayout : MainlandLayout;
+        return ApplyChanges(verifiedImage, slide, changes);
+    }
+    using namespace starrail::compatibility;
+    const auto text = starrail::UnityText(SRDMFindSection(verifiedImage, "__TEXT", "__text"), slide);
+    auto navigation = SuppressNavigation;
+    navigation.output += 3;
+    auto changes = ResolvePredicates(text, std::array{LayoutA, LayoutB, LayoutC, SuppressNavigation, navigation},
+                                     MainlandLayout, 3);
+    if (!changes) return false;
+    return ApplyChanges(verifiedImage, slide, *changes);
 }
 
 bool SRDMEnableDesktopCursor(const mach_header_64 &verifiedImage, intptr_t slide, const starrail::ClientProfile &client) {
     const bool international = client.region == starrail::ClientRegion::international;
-    const auto &delegates = international ? InternationalDelegates : MainlandDelegates;
+    auto delegates = international ? InternationalDelegates : MainlandDelegates;
+    auto changes = international ? InternationalCursor : MainlandCursor;
     const auto *data = SRDMFindSection(verifiedImage, "__DATA", "__common");
+    if (client.adaptive) {
+        using namespace starrail::compatibility;
+        const auto text = starrail::UnityText(SRDMFindSection(verifiedImage, "__TEXT", "__text"), slide);
+        const auto visible = FindUnique(text, CursorVisibility);
+        const auto lock = FindUnique(text, CursorLock);
+        const auto resolved = ResolvePredicates(text, std::array{
+            CursorShow, CursorHide, CursorControl, CursorRefresh, CursorReset,
+        }, MainlandCursor, MainlandCursor.size());
+        if (!visible || !lock || !resolved) return false;
+        const auto pair = starrail::FindDelegatePair(data, slide, *visible, *lock, 2);
+        if (!pair || *pair < sizeof(uintptr_t)) return false;
+        delegates = {*pair - sizeof(uintptr_t), *visible, *lock};
+        changes = *resolved;
+    }
     constexpr size_t tableSize = 4 * sizeof(uintptr_t);
     if (!data || data->size < tableSize || delegates.table < data->addr ||
         delegates.table - data->addr > data->size - tableSize) return false;
     auto *slots = reinterpret_cast<uintptr_t *>(slide + delegates.table);
     if (slots[1] != slide + delegates.visibility || slots[3] != slide + delegates.lock) return false;
-    if (!ApplyChanges(verifiedImage, slide, international ? InternationalCursor : MainlandCursor)) return false;
+    if (!ApplyChanges(verifiedImage, slide, changes)) return false;
     originalCursorVisibility = reinterpret_cast<CursorSetter>(slots[1]);
     originalCursorLock = reinterpret_cast<CursorSetter>(slots[3]);
     __atomic_store_n(slots + 1, reinterpret_cast<uintptr_t>(ObserveCursorVisibility), __ATOMIC_RELEASE);
