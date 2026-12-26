@@ -44,7 +44,7 @@ inline constexpr std::array CursorLockWords{
     Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0x14000000, 0xfc000000},
     Instruction{0xd10243ff, 0xffffffff}, Instruction{0xa9074ff4, 0xffffffff}, Instruction{0xa9087bfd, 0xffffffff},
     Instruction{0x910203fd, 0xffffffff}, Instruction{0xaa0003f4, 0xffffffff}, Instruction{0x90000008, 0x9f00001f},
-    Instruction{0xf943a908, 0xffffffff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81e83a8, 0xffffffff},
+    Instruction{0xf9400108, 0xffc003ff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81e83a8, 0xffffffff},
     Instruction{0x3900c3ff, 0xffffffff}, Instruction{0x9100c3e8, 0xffffffff}, Instruction{0x91002113, 0xffffffff},
     Instruction{0xf9001fff, 0xffffffff}, Instruction{0xf9002bff, 0xffffffff}, Instruction{0x52800988, 0xffffffff},
     Instruction{0xb9005be8, 0xffffffff}, Instruction{0x390103ff, 0xffffffff}, Instruction{0xf90033ff, 0xffffffff},
@@ -74,11 +74,22 @@ inline constexpr std::array TextPopulateWords{
 };
 inline constexpr Signature TextPopulate{0, 2, TextPopulateWords};
 
+inline constexpr std::array TextPopulate48Words{
+    Instruction{0xd10603ff, 0xffffffff}, Instruction{0x6d0e3bef, 0xffffffff}, Instruction{0x6d0f33ed, 0xffffffff},
+    Instruction{0x6d102beb, 0xffffffff}, Instruction{0x6d1123e9, 0xffffffff}, Instruction{0xa9126ffc, 0xffffffff},
+    Instruction{0xa91367fa, 0xffffffff}, Instruction{0xa9145ff8, 0xffffffff}, Instruction{0xa91557f6, 0xffffffff},
+    Instruction{0xa9164ff4, 0xffffffff}, Instruction{0xa9177bfd, 0xffffffff}, Instruction{0x9105c3fd, 0xffffffff},
+    Instruction{0xaa0303f3, 0xffffffff}, Instruction{0xf9400048, 0xffffffff}, Instruction{0xb4000008, 0xff00001f},
+    Instruction{0xaa0203fa, 0xffffffff}, Instruction{0xaa0103f5, 0xffffffff}, Instruction{0xaa0003f4, 0xffffffff},
+    Instruction{0xf9400900, 0xffffffff}, Instruction{0xd2800001, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+};
+inline constexpr Signature TextPopulate48{0, 2, TextPopulate48Words};
+
 inline constexpr std::array MouseAxisWords{
     Instruction{0x94000000, 0xfc000000}, Instruction{0x14000000, 0xfc000000}, Instruction{0xd10283ff, 0xffffffff},
     Instruction{0x6d0723e9, 0xffffffff}, Instruction{0xa9084ff4, 0xffffffff}, Instruction{0xa9097bfd, 0xffffffff},
     Instruction{0x910243fd, 0xffffffff}, Instruction{0xaa0003f4, 0xffffffff}, Instruction{0x90000008, 0x9f00001f},
-    Instruction{0xf943a908, 0xffffffff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81d83a8, 0xffffffff},
+    Instruction{0xf9400108, 0xffc003ff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81d83a8, 0xffffffff},
     Instruction{0xf90003ff, 0xffffffff}, Instruction{0x3900c3ff, 0xffffffff}, Instruction{0x9100c3e8, 0xffffffff},
     Instruction{0x91002113, 0xffffffff},
 };
@@ -88,7 +99,7 @@ inline constexpr std::array MouseRawAxisWords{
     Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0x14000000, 0xfc000000}, Instruction{0xd10283ff, 0xffffffff},
     Instruction{0x6d0723e9, 0xffffffff}, Instruction{0xa9084ff4, 0xffffffff}, Instruction{0xa9097bfd, 0xffffffff},
     Instruction{0x910243fd, 0xffffffff}, Instruction{0xaa0003f4, 0xffffffff}, Instruction{0x90000008, 0x9f00001f},
-    Instruction{0xf943a908, 0xffffffff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81d83a8, 0xffffffff},
+    Instruction{0xf9400108, 0xffc003ff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81d83a8, 0xffffffff},
     Instruction{0xf90003ff, 0xffffffff}, Instruction{0x3900c3ff, 0xffffffff}, Instruction{0x9100c3e8, 0xffffffff},
     Instruction{0x91002113, 0xffffffff},
 };
@@ -242,6 +253,101 @@ inline constexpr std::array CursorResetWords{
 };
 inline constexpr Signature CursorReset{0, 7, CursorResetWords};
 
+
+// 4.8 changed the layout checks and reordered the two cursor flags between
+// regions. Ignore relocation and metadata indices, then check shared call
+// targets and the correspondence of every flag read/write before enabling input.
+inline constexpr std::array LayoutA48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x37000160, 0xffffffff}, Instruction{0xf9400300, 0xffc003ff},
+    Instruction{0x3942fc08, 0xffffffff}, Instruction{0x34000008, 0xff00001f}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x370000c0, 0xffffffff}, Instruction{0xf9400300, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff},
+    Instruction{0x34000008, 0xff00001f}, Instruction{0x94000000, 0xfc000000}, Instruction{0x34000000, 0xff00001f},
+    Instruction{0x52800015, 0xffffffff}, Instruction{0x52800016, 0xffe0001f}, Instruction{0x72a00016, 0xffe0001f},
+    Instruction{0x52800017, 0xffe0001f}, Instruction{0x52800019, 0xffe0001f}, Instruction{0x72a00019, 0xffe0001f},
+    Instruction{0x5280001b, 0xffe0001f}, Instruction{0x510006a8, 0xffffffff},
+};
+inline constexpr Signature LayoutA48{0, 12, LayoutA48Words};
+
+inline constexpr std::array LayoutB48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x37000160, 0xffffffff}, Instruction{0xf9400300, 0xffc003ff},
+    Instruction{0x3942fc08, 0xffffffff}, Instruction{0x34000008, 0xff00001f}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x370000c0, 0xffffffff}, Instruction{0xf9400300, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff},
+    Instruction{0x34000008, 0xff00001f}, Instruction{0x94000000, 0xfc000000}, Instruction{0x34000000, 0xff00001f},
+    Instruction{0xf9402680, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x4ea01c08, 0xffffffff},
+    Instruction{0x1e202008, 0xffffffff}, Instruction{0x54000260, 0xffffffff},
+};
+inline constexpr Signature LayoutB48{0, 14, LayoutB48Words};
+
+inline constexpr std::array LayoutC48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x360000a0, 0xffffffff}, Instruction{0x52800020, 0xffffffff},
+    Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff},
+    Instruction{0xf9400260, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff}, Instruction{0x340002a8, 0xffffffff},
+    Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0x14000000, 0xfc000000},
+    Instruction{0x52800000, 0xffe0001f}, Instruction{0x72a00140, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0xb4000200, 0xffffffff},
+};
+inline constexpr Signature LayoutC48{0, 4, LayoutC48Words};
+
+inline constexpr std::array SuppressNavigation48Words{
+    Instruction{0x3900c01f, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0xb40002e0, 0xffffffff},
+    Instruction{0x3900c41f, 0xffffffff}, Instruction{0xa9427bfd, 0xffffffff}, Instruction{0xa9414ff4, 0xffffffff},
+    Instruction{0xa8c357f6, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff}, Instruction{0xaa1303e0, 0xffffffff},
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x14000000, 0xfc000000}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0xf94002a8, 0xffffffff}, Instruction{0x14000000, 0xfc000000}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x94000000, 0xfc000000},
+};
+inline constexpr Signature SuppressNavigation48{0, 0, SuppressNavigation48Words};
+
+inline constexpr std::array CursorShow48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x37000180, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x34000140, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x37000100, 0xffffffff},
+    Instruction{0x39406268, 0xfffffbff}, Instruction{0x370000c8, 0xffffffff}, Instruction{0x52800034, 0xffffffff},
+    Instruction{0x39006274, 0xfffffbff}, Instruction{0xaa1303e0, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x39006274, 0xfffffbff}, Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff},
+    Instruction{0xd65f03c0, 0xffffffff},
+};
+inline constexpr Signature CursorShow48{0, 8, CursorShow48Words};
+
+inline constexpr std::array CursorHide48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x37000220, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x340000c0, 0xffffffff}, Instruction{0xf9400280, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff},
+    Instruction{0x340002c8, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x37000140, 0xffffffff},
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x34000100, 0xffffffff}, Instruction{0x39406268, 0xfffffbff},
+    Instruction{0x370000c8, 0xffffffff}, Instruction{0x52800034, 0xffffffff}, Instruction{0x39006274, 0xfffffbff},
+    Instruction{0xaa1303e0, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x39006274, 0xfffffbff},
+    Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff},
+};
+inline constexpr Signature CursorHide48{0, 13, CursorHide48Words};
+
+inline constexpr std::array CursorControl48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x37000160, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0x34000120, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x370000e0, 0xffffffff},
+    Instruction{0x39406268, 0xfffffbff}, Instruction{0x370000a8, 0xffffffff}, Instruction{0xaa1303e0, 0xffffffff},
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x52800028, 0xffffffff}, Instruction{0x39006268, 0xfffffbff},
+    Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff},
+    Instruction{0xaa1303e0, 0xffffffff},
+};
+inline constexpr Signature CursorControl48{0, 10, CursorControl48Words};
+
+inline constexpr std::array CursorRefresh48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x370004e0, 0xffffffff}, Instruction{0x39406268, 0xfffffbff},
+    Instruction{0x370004a8, 0xffffffff}, Instruction{0xf9400280, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff},
+    Instruction{0x34000588, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0xb4000580, 0xffffffff},
+    Instruction{0x39400008, 0xffc003ff}, Instruction{0x7100051f, 0xffffffff}, Instruction{0x540003a1, 0xffffffff},
+    Instruction{0xf9400280, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff}, Instruction{0x340004e8, 0xffffffff},
+    Instruction{0x90000008, 0x9f00001f},
+};
+inline constexpr Signature CursorRefresh48{0, 3, CursorRefresh48Words};
+
+inline constexpr std::array CursorReset48Words{
+    Instruction{0x94000000, 0xfc000000}, Instruction{0x36000060, 0xffffffff}, Instruction{0x52800008, 0xffffffff},
+    Instruction{0x14000000, 0xfc000000}, Instruction{0x39406268, 0xfffffbff}, Instruction{0x12000100, 0xffffffff},
+    Instruction{0xa9417bfd, 0xffffffff}, Instruction{0xa8c24ff4, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff},
+    Instruction{0x52800000, 0xffe0001f}, Instruction{0x72a00100, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0xb4000120, 0xffffffff}, Instruction{0xaa1303e1, 0xffffffff}, Instruction{0xa9417bfd, 0xffffffff},
+    Instruction{0xa8c24ff4, 0xffffffff},
+};
+inline constexpr Signature CursorReset48{0, 5, CursorReset48Words};
 
 inline constexpr std::array ManagedClassMethodsWords{
     Instruction{0x14000000, 0xfc000000}, Instruction{0x14000000, 0xfc000000}, Instruction{0x14000000, 0xfc000000},

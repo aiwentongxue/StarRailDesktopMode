@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GraphicsSignatures.hpp"
+#include "CompatibilitySignatures.hpp"
 
 namespace starrail {
 
@@ -13,7 +14,59 @@ struct GraphicsAddresses {
     uintptr_t allocateArray, writeBarrier;
     uint16_t pipelineQuality = 0x38;
     uint16_t spatialEnabled = 0x1f;
+    bool updatedDropdown = false;
+    bool updatedPostProcessing = false;
 };
+
+inline std::optional<GraphicsAddresses> ResolveManagedUI(desktop::compat::Text text, uint32_t allocator) {
+    using namespace compatibility;
+    using namespace desktop::compat;
+    if (allocator < 0x208 ||
+        !MatchesAt(text, ManagedClassMethods, allocator - 0x1d4) ||
+        !MatchesAt(text, ManagedMethodCount, allocator - 0x94) ||
+        text.at(allocator - 0x150) != 0xaa0103e0u) return std::nullopt;
+    const auto valid = [&](uint32_t offset, std::span<const uint32_t> expected) {
+        const auto site = allocator - offset;
+        const auto target = BranchTarget(text, site);
+        if (!target || (text.at(site).value_or(0) & 0xfc000000) != 0x14000000) return false;
+        for (size_t i = 0; i < expected.size(); ++i) {
+            if (text.at(*target + i * sizeof(uint32_t)) != expected[i]) return false;
+        }
+        return true;
+    };
+    // ClassFromName passes through two branch veneers. Validate the destination
+    // rather than relying on the displacement of a specific linker build.
+    const auto veneer = BranchTarget(text, allocator - 0x1e4);
+    if (!veneer || (text.at(allocator - 0x1e4).value_or(0) & 0xfc000000) != 0x14000000 ||
+        (text.at(*veneer).value_or(0) & 0xfc000000) != 0x14000000) return std::nullopt;
+    const auto destination = BranchTarget(text, *veneer);
+    constexpr std::array classEntry{
+        0xd10183ffu, 0xa9025ff8u, 0xa90357f6u, 0xa9044ff4u, 0xa9057bfdu,
+        0x910143fdu, 0xaa0203f4u, 0xaa0103f5u, 0xaa0003f3u, 0xf9402016u
+    };
+    if (!destination) return std::nullopt;
+    if (text.at(*veneer) != 0x140013d1u) {
+        for (size_t i = 0; i < classEntry.size(); ++i) {
+            if (text.at(*destination + i * 4) != classEntry[i]) return std::nullopt;
+        }
+    }
+    if (!valid(0x208, std::array{0xf9400408u, 0xd29fc529u, 0xf2b8ee09u}) ||
+        text.at(*veneer + 4) != 0xa9be4ff4u || text.at(*veneer + 8) != 0xa9017bfdu ||
+        !valid(0x1d4, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu, 0xaa0103f3u}) ||
+        !valid(0x154, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu}) ||
+        !valid(0x14c, std::array{0xd10143ffu, 0xa9015ff8u, 0xa90257f6u, 0xa9034ff4u}) ||
+        !valid(0xa4, std::array{0xf9401808u, 0xb4000148u, 0xf9400508u, 0xd281e169u}) ||
+        !valid(0x94, std::array{0x3940b800u, 0xd65f03c0u})) return std::nullopt;
+    GraphicsAddresses result{};
+    result.classMethods = allocator - 0x1d4;
+    result.methodName = allocator - 0xa4;
+    result.methodParameterCount = allocator - 0x94;
+    result.domain = allocator - 0x154;
+    result.openAssembly = allocator - 0x150;
+    result.assemblyImage = allocator - 0x208;
+    result.classFromName = allocator - 0x1e4;
+    return result;
+}
 
 inline std::optional<uint32_t> FindDropdownEntry(desktop::compat::Text text, uint32_t body) {
     using namespace desktop::compat;
@@ -68,31 +121,43 @@ inline bool ResolveSpatialFields(desktop::compat::Text text, uint32_t build, uin
 inline std::optional<GraphicsAddresses> ResolveGraphics(desktop::compat::Text text, GraphicsAddresses result) {
     using namespace compatibility;
     using namespace desktop::compat;
-    const auto refresh = FindUnique(text, RefreshDropdown);
-    const auto body = FindUnique(text, OpenDropdownBody);
+    const auto updatedShow = FindUnique(text, OpenDropdown48);
+    const auto refresh = FindUnique(text, updatedShow ? RefreshDropdown48 : RefreshDropdown);
+    const auto body = updatedShow ? updatedShow : FindUnique(text, OpenDropdownBody);
     const auto value = FindUnique(text, SetDropdownValue);
     const auto disable = FindUnique(text, DisableDropdown);
     const auto select = FindUnique(text, SelectDropdown);
     const auto camera = FindUnique(text, ApplyDesktopCamera);
     const auto configure = FindUnique(text, ConfigureDesktopCamera);
-    const auto build = FindUnique(text, BuildDesktopPostProcessing);
-    const auto round = FindUnique(text, RoundDesktopScene);
+    const auto updatedBuild = FindUnique(text, BuildDesktopPostProcessing48);
+    const auto build = updatedBuild ? updatedBuild : FindUnique(text, BuildDesktopPostProcessing);
+    const auto updatedRound = FindUnique(text, RoundDesktopScene48);
+    const auto round = updatedRound ? updatedRound : FindUnique(text, RoundDesktopScene);
     const auto optionText = FindUnique(text, SetOptionText);
     const auto array = FindUnique(text, SpotArrayNew);
     const auto barrier = FindUnique(text, SpotWriteBarrier);
     if (!refresh || !body || !value || !disable || !select || !camera || !configure ||
         !build || !round || !optionText || !array || !barrier) return std::nullopt;
 
-    const auto show = FindDropdownEntry(text, *body);
+    const auto show = updatedShow ? updatedShow : FindDropdownEntry(text, *body);
+    if (updatedShow) {
+        // Confirm the actual option list, selected index, caption, item list
+        // and RectTransform loads in both methods before changing a dropdown.
+        if (text.at(*refresh + 0xa0) != 0xf9408a68u ||
+            text.at(*show + 0x624) != 0xf9409e68u || text.at(*show + 0x62c) != 0xf9400915u ||
+            text.at(*show + 0x664) != 0xb941327cu || text.at(*show + 0x668) != 0xf940b67au ||
+            text.at(*show + 0xbb8) != 0xf9401516u) return std::nullopt;
+    } else if (text.at(*refresh + 0x34) != 0xf9409e68u || text.at(*refresh + 0x3c) != 0xf9400915u ||
+               text.at(*refresh + 0x50) != 0xb9413260u ||
+               (text.at(*refresh + 0xa4) != 0xf9408a68u && text.at(*refresh + 0xa8) != 0xf9408a68u) ||
+               text.at(*body + 0x618) != 0xf9409e68u ||
+               text.at(*body + 0x658) != 0xb941327cu || text.at(*body + 0x65c) != 0xf940b67au ||
+               text.at(*body + 0xb98) != 0xf9401516u) return std::nullopt;
+    result.updatedDropdown = updatedShow.has_value();
+    result.updatedPostProcessing = updatedBuild.has_value();
     const auto pipeline = BranchTarget(text, *camera + 0x80);
     if (!show || !pipeline || pipeline != BranchTarget(text, *configure + 0x44) ||
         BranchTarget(text, *select + 0xb0) != value ||
-        text.at(*refresh + 0x34) != 0xf9409e68u || text.at(*refresh + 0x3c) != 0xf9400915u ||
-        text.at(*refresh + 0x50) != 0xb9413260u ||
-        (text.at(*refresh + 0xa4) != 0xf9408a68u && text.at(*refresh + 0xa8) != 0xf9408a68u) ||
-        text.at(*body + 0x618) != 0xf9409e68u ||
-        text.at(*body + 0x658) != 0xb941327cu || text.at(*body + 0x65c) != 0xf940b67au ||
-        text.at(*body + 0xb98) != 0xf9401516u ||
         text.at(*camera + 0x88) != 0xbd402000u || text.at(*camera + 0x90) != 0x29418a81u ||
         text.at(*configure + 0x1c) != 0xf9402000u || text.at(*configure + 0x60) != 0xbd402280u ||
         text.at(*pipeline) != 0xa9be4ff4u || !ResolveSpatialFields(text, *build, *pipeline, result))

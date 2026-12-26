@@ -18,7 +18,7 @@ inline bool SectionContains(const section_64 *section, uintptr_t address, size_t
 }
 
 inline bool CheckStringAllocator(const section_64 *text, intptr_t slide, const ClientProfile &client) {
-    return SectionContains(text, client.stringNew, sizeof(uint32_t)) &&
+    return client.stringNew && SectionContains(text, client.stringNew, sizeof(uint32_t)) &&
            *reinterpret_cast<const uint32_t *>(slide + client.stringNew) == client.stringNewInstruction;
 }
 

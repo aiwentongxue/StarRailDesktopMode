@@ -4,6 +4,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include <mach-o/loader.h>
 #include "ClientProfile.hpp"
+#include "MenuWheel.hpp"
 
 NSURL *SRDMApplicationSupport(void);
 bool SRDMEnableDesktopLayout(const mach_header_64 &verifiedImage, intptr_t slide, const starrail::ClientProfile &client);
@@ -28,9 +29,11 @@ bool SRDMInstallMouse(const mach_header_64 &verifiedImage, intptr_t slide, const
 void SRDMSetCameraMouseCapture(bool enabled, double gain, CGPoint warp = CGPointZero);
 bool SRDMInstallKeyboard(const mach_header_64 &verifiedImage, intptr_t slide, const starrail::ClientProfile &client);
 bool SRDMGameAcceptsKeyboard(void);
-bool SRDMGameReceivesScroll(id event);
+bool SRDMGameReceivesScroll(id event, desktop::WheelInput &input);
 bool SRDMInitializeManagedUI(const mach_header_64 &image, intptr_t slide, const starrail::ClientProfile &client);
-bool SRDMZoomOpenMap(double delta, bool precise, bool deviceInverted);
+bool SRDMRouteWheel(const desktop::WheelInput &input);
+void SRDMUpdateWheel(bool allowed);
+bool SRDMReadAvatarScroll(uint32_t (*frameCount)(), float *output);
 void SRDMReleaseKeyboard(void);
 bool SRDMSendMouseButton(unsigned button, bool down);
 

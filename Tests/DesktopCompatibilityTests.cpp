@@ -1,3 +1,4 @@
+#include "DesktopCompatibility.hpp"
 #include "GraphicsCompatibility.hpp"
 
 #include <array>
@@ -5,7 +6,84 @@
 
 using namespace desktop::compat;
 
+// Generate a synthetic text section. Relative offsets change with the base,
+// while all platform predicates must still call the same function.
+namespace {
+using namespace starrail::compatibility;
+using Words = std::array<uint32_t, 200>;
+constexpr uint32_t Call(size_t index) { return 0x94000000u | (180u - index); }
+
+void Insert(Words &code, size_t start, Signature pattern) {
+    assert(start + pattern.words.size() <= code.size());
+    for (size_t i = 0; i < pattern.words.size(); ++i) {
+        const auto value = pattern.words[i].value;
+        code[start + i] = value == 0x94000000u ? Call(start + i) : value;
+    }
+}
+
+void TestCursor(bool reversed) {
+    Words code{};
+    constexpr std::array sites{CursorShow48, CursorHide48, CursorControl48, CursorRefresh48, CursorReset48};
+    for (size_t i = 0; i < sites.size(); ++i) Insert(code, 32 * i, sites[i]);
+    // The two regions store the same flags in opposite order.
+    for (const auto index : {6, 9, 32 + 11, 32 + 14, 96 + 2}) code[index] |= reversed << 10;
+    for (const auto index : {12, 32 + 17, 64 + 6, 64 + 11, 128 + 4}) code[index] |= !reversed << 10;
+    const Text text{0x9000, code};
+    assert(starrail::ResolveCursor(text, {}));
+    code[128 + 4] ^= 0x400;
+    assert(!starrail::ResolveCursor(text, {}));
+    code[128 + 4] ^= 0x400;
+    code[64 + 9] += 1;
+    assert(!starrail::ResolveCursor(text, {}));
+    code[64 + 9] -= 1;
+    code[32] += 1;
+    assert(!starrail::ResolveCursor(text, {}));
+}
+
+void TestLayout() {
+    Words code{};
+    Insert(code, 0, LayoutA48);
+    Insert(code, 32, LayoutB48);
+    Insert(code, 64, LayoutC48);
+    Insert(code, 96, SuppressNavigation48);
+    code[94] = Call(94);
+    starrail::InputChanges original{};
+    original[3].original = 0x3900c01f;
+    original[4].original = 0x3900c41f;
+    const Text text{0x5000, code};
+    auto result = starrail::ResolveLayout(text, original);
+    assert(result && result->at(4).address == 0x5000 + 99 * 4);
+    code[32 + 2] ^= 0x400;
+    assert(!starrail::ResolveLayout(text, original));
+    code[32 + 2] ^= 0x400;
+    code[94] += 1;
+    assert(!starrail::ResolveLayout(text, original));
+    code[94] -= 1;
+    Insert(code, 128, LayoutA48);
+    assert(!starrail::ResolveLayout(text, original));
+}
+
+void TestNewEntries() {
+    for (const auto entry : {TextPopulate48, OpenDropdown48, RefreshDropdown48,
+                             BuildDesktopPostProcessing48, RoundDesktopScene48}) {
+        Words code{};
+        const Text text{0x4000, code};
+        Insert(code, 16, entry);
+        assert(FindUnique(text, entry) == 0x4040 + 4 * entry.output);
+        code[16 + entry.anchor] ^= 1;
+        assert(!FindUnique(text, entry));
+        code[16 + entry.anchor] ^= 1;
+        Insert(code, 112, entry);
+        assert(!FindUnique(text, entry));
+    }
+}
+} // namespace
+
 int main() {
+    TestLayout();
+    TestCursor(false);
+    TestCursor(true);
+    TestNewEntries();
     constexpr std::array Pattern{
         Instruction{0xa9be4ff4, UINT32_MAX},
         Instruction{0x94000000, 0xfc000000},

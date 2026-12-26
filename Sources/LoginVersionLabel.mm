@@ -1,6 +1,7 @@
 #import "Runtime.hpp"
 
 #include "UnityCodeHooks.hpp"
+#include "AdaptiveCompatibility.hpp"
 #include <string_view>
 
 namespace {
@@ -47,8 +48,13 @@ bool SRDMInstallLoginVersionLabel(const mach_header_64 &header, intptr_t slide, 
     const size_t index = client.loginVersionPrefix.find(Platform);
     if (index == std::u16string_view::npos || !starrail::CheckStringAllocator(text, slide, client)) return false;
 
-    starrail::UnityCodeHook hook(client.populateText, {0xd10643ff, 0x6d0f3bef, 0x6d1033ed, 0x6d112beb},
-                                reinterpret_cast<uintptr_t>(populate));
+    if (!client.populateText || client.populateText > UINT32_MAX) return false;
+    using Hook = starrail::UnityCodeHook;
+    const bool modern = MatchesAt(starrail::UnityText(text, slide), starrail::compatibility::TextPopulate48,
+                                  client.populateText);
+    const auto entry = modern ? Hook::Instructions{0xd10603ff, 0x6d0e3bef, 0x6d0f33ed, 0x6d102beb}
+                              : Hook::Instructions{0xd10643ff, 0x6d0f3bef, 0x6d1033ed, 0x6d112beb};
+    Hook hook(client.populateText, entry, reinterpret_cast<uintptr_t>(populate));
     if (!hook.prepare(*text, slide)) return false;
     badgePrefix = client.loginVersionPrefix;
     platformIndex = index;

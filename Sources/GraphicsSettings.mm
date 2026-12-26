@@ -3,7 +3,8 @@
 #include "AdaptiveCompatibility.hpp"
 #include "GraphicsCompatibility.hpp"
 #include "UnityCodeHooks.hpp"
-#include "MapWheel.hpp"
+#include "UnityLists.hpp"
+#include "AvatarWheel.hpp"
 
 namespace {
 
@@ -539,42 +540,6 @@ void Disable(void *dropdown, void *method) {
 
 } // namespace
 
-static std::optional<GraphicsAddresses> ResolveManagedUI(const section_64 *section, intptr_t slide,
-                                                           uint32_t allocator) {
-    using namespace starrail::compatibility;
-    using namespace desktop::compat;
-    const auto text = starrail::UnityText(section, slide);
-    if (allocator < 0x208 ||
-        !MatchesAt(text, ManagedClassMethods, allocator - 0x1d4) ||
-        !MatchesAt(text, ManagedMethodCount, allocator - 0x94) ||
-        text.at(allocator - 0x150) != 0xaa0103e0u) return std::nullopt;
-    const auto valid = [&](uint32_t offset, std::span<const uint32_t> expected) {
-        const auto site = allocator - offset;
-        const auto target = BranchTarget(text, site);
-        if (!target || (text.at(site).value_or(0) & 0xfc000000) != 0x14000000) return false;
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (text.at(*target + i * sizeof(uint32_t)) != expected[i]) return false;
-        }
-        return true;
-    };
-    if (!valid(0x208, std::array{0xf9400408u, 0xd29fc529u, 0xf2b8ee09u}) ||
-        !valid(0x1e4, std::array{0x140013d1u, 0xa9be4ff4u, 0xa9017bfdu}) ||
-        !valid(0x1d4, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu, 0xaa0103f3u}) ||
-        !valid(0x154, std::array{0xa9be4ff4u, 0xa9017bfdu, 0x910043fdu}) ||
-        !valid(0x14c, std::array{0xd10143ffu, 0xa9015ff8u, 0xa90257f6u, 0xa9034ff4u}) ||
-        !valid(0xa4, std::array{0xf9401808u, 0xb4000148u, 0xf9400508u, 0xd281e169u}) ||
-        !valid(0x94, std::array{0x3940b800u, 0xd65f03c0u})) return std::nullopt;
-    GraphicsAddresses result{};
-    result.classMethods = allocator - 0x1d4;
-    result.methodName = allocator - 0xa4;
-    result.methodParameterCount = allocator - 0x94;
-    result.domain = allocator - 0x154;
-    result.openAssembly = allocator - 0x150;
-    result.assemblyImage = allocator - 0x208;
-    result.classFromName = allocator - 0x1e4;
-    return result;
-}
-
 bool SRDMInitializeManagedUI(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
     const auto *text = SRDMFindSection(header, "__TEXT", "__text");
     if (!starrail::CheckStringAllocator(text, slide, client)) return false;
@@ -582,7 +547,7 @@ bool SRDMInitializeManagedUI(const mach_header_64 &header, intptr_t slide, const
     unityText = text;
     stringNewAddress = client.stringNew;
     if (client.adaptive) {
-        if (!adaptiveManagedAddresses) adaptiveManagedAddresses = ResolveManagedUI(text, slide, client.stringNew);
+        if (!adaptiveManagedAddresses) adaptiveManagedAddresses = starrail::ResolveManagedUI(starrail::UnityText(text, slide), client.stringNew);
         if (!adaptiveManagedAddresses) return false;
         addresses = adaptiveGraphicsAddresses ? &*adaptiveGraphicsAddresses : &*adaptiveManagedAddresses;
     } else {
@@ -591,38 +556,116 @@ bool SRDMInitializeManagedUI(const mach_header_64 &header, intptr_t slide, const
     return true;
 }
 
-bool SRDMZoomOpenMap(double delta, bool precise, bool deviceInverted) {
-    if (!addresses || !std::isfinite(delta) || delta == 0) return false;
+namespace {
+desktop::wheel::Method WheelMethod(const char *module, const char *space, const char *type,
+                                   const char *name, int arguments) {
+    ManagedCall<void (*)()> binding;
+    if (!binding.resolve(ManagedClass(module, space, type), name, arguments)) return {};
+    return {reinterpret_cast<uintptr_t>(binding.code), binding.method};
+}
 
-    static ManagedCall<void *(*)(void *, void *)> find;
-    const auto gameObjectClass = ManagedClass(UnityCore, "UnityEngine", "GameObject");
-    if (!find.code && !find.resolve(gameObjectClass, "Find", 1)) return false;
-    void *object = find.code(NewString(@"/UIRoot/Page/MapSelectPage(Clone)/AreaDetailMapPanel/"
-                                       "AreaSelectPanel/MapContainerPanel/ZoomSlider/Slider/Line"), find.method);
-    if (!object) return false;
+void *WheelString(const char *value) {
+    return Unity<void *(*)(const char *)>(stringNewAddress)(value);
+}
 
-    constexpr const char *uiModule = "UnityEngine.UI.dll";
-    static ManagedCall<UnityUi::StringArgument> component;
-    static ManagedCall<bool (*)(void *, void *)> active, interactable;
-    static ManagedCall<float (*)(void *, void *)> getValue;
-    static ManagedCall<void (*)(void *, float, void *)> setValue;
-    if ((!component.code && !component.resolve(gameObjectClass, "GetComponentByName", 1)) ||
-        (!active.code && !active.resolve(ManagedClass(UnityCore, "UnityEngine", "Behaviour"),
-                                        "get_isActiveAndEnabled", 0)) ||
-        (!interactable.code && !interactable.resolve(ManagedClass(uiModule, "UnityEngine.UI", "Selectable"),
-                                                    "IsInteractable", 0))) return false;
-    if (!getValue.code || !setValue.code) {
-        const auto sliderClass = ManagedClass(uiModule, "UnityEngine.UI", "Slider");
-        if (!getValue.resolve(sliderClass, "get_normalizedValue", 0) ||
-            !setValue.resolve(sliderClass, "set_normalizedValue", 1)) return false;
+desktop::wheel::WheelMotion wheelMotion;
+desktop::wheel::AvatarWheel avatarWheel;
+
+const desktop::wheel::Geometry &WheelGeometry() {
+    static const desktop::wheel::Geometry geometry{WheelMethod, WheelString};
+    return geometry;
+}
+
+const desktop::wheel::UnityLists &WheelLists() {
+    static const desktop::wheel::UnityLists lists{WheelMethod};
+    return lists;
+}
+
+// Read the live distance only. All changes go through the same native
+// mouse-scroll input as exploration, never a camera or transform setter.
+bool AvatarDistance(float &z) {
+    using namespace desktop::wheel;
+    static const auto position = WheelMethod(Core, Engine, "Transform", "get_localPosition", 0);
+    if (!position) return false;
+    const auto &geometry = WheelGeometry();
+    auto camera = geometry.on(geometry.object("UI3DCamera"), "Camera");
+    if (!camera || !geometry.enabled.call<bool>(camera)) return false;
+    auto node = geometry.transform.call(camera);
+    if (!node) return false;
+    z = position.call<Vector3>(node).z;
+    return AvatarWheel::inRange(z);
+}
+
+bool ReadAvatarView(int panel, float &z, float &seconds) {
+    using namespace desktop::wheel;
+    if (panel) {
+        const auto &geometry = WheelGeometry();
+        const auto &lists = WheelLists();
+        const auto cursor = SRDMRequestedCursor();
+        if (!cursor.known || !cursor.visible || cursor.locked || !SRDMGameAcceptsKeyboard() ||
+            lists.front(geometry, "/UIRoot/Dialog")) return false;
+        auto page = lists.front(geometry, "/UIRoot/Page");
+        if (!page || lists.avatarPanel(geometry, page, nullptr) != panel) return false;
     }
-    void *slider = component.code(object, NewString(@"Slider"), component.method);
-    if (!slider || !active.code(slider, active.method) || !interactable.code(slider, interactable.method)) return false;
-    const float value = getValue.code(slider, getValue.method);
-    if (!std::isfinite(value)) return false;
-    const float zoom = desktop::MapZoomValue(value, delta, precise, deviceInverted, 0.09F);
-    if (zoom != value) setValue.code(slider, zoom, setValue.method);
+    static const auto deltaTime = WheelMethod(Core, Engine, "Time", "get_unscaledDeltaTime", 0);
+    if (!deltaTime || !AvatarDistance(z)) return false;
+    seconds = deltaTime.call<float>();
     return true;
+}
+
+bool RouteWheel(const desktop::WheelInput &input, desktop::wheel::WheelMotion &motion) {
+    if (!addresses || !stringNewAddress || !NSThread.isMainThread || !input.valid()) return false;
+    using namespace desktop::wheel;
+    const auto &geometry = WheelGeometry();
+    const auto &lists = WheelLists();
+    static const MapSlider slider{WheelMethod};
+    if (!geometry.ready()) return false;
+    if (auto dialog = lists.front(geometry, "/UIRoot/Dialog"))
+        return lists.route(geometry, dialog, input, motion);
+    auto page = lists.front(geometry, "/UIRoot/Page");
+    if (!page) return false;
+    if (lists.route(geometry, page, input, motion)) return true;
+    if (!lists.findChild || !ui.resolve()) return false;
+    NSString *name = ui.name(page);
+    if (!motion.rendering() && [name isEqualToString:@"AvatarMainPage(Clone)"]) {
+        const int panel = lists.avatarPanel(geometry, page, &input);
+        float z{};
+        return panel && AvatarDistance(z) && avatarWheel.receive(panel, z, input, Now());
+    }
+    if (![name isEqualToString:@"MapSelectPage(Clone)"]) return false;
+    auto node = lists.transform.call(page);
+    if (!node) return false;
+    auto control = lists.findChild.call(node, WheelString("AreaDetailMapPanel/AreaSelectPanel/"
+                                                         "MapContainerPanel/ZoomSlider/Slider/Line"));
+    auto map = control ? geometry.owner.call(control) : nullptr;
+    return slider.zoom(geometry, map, input, 0.09F, motion);
+}
+} // namespace
+
+bool SRDMRouteWheel(const desktop::WheelInput &input) {
+    if (!NSThread.isMainThread) return false;
+    return wheelMotion.receive(input, desktop::wheel::Now(), RouteWheel);
+}
+
+bool SRDMReadAvatarScroll(uint32_t (*frameCount)(), float *output) {
+    if (!avatarWheel.active()) return false;
+    float delta{};
+    if (!avatarWheel.sample(frameCount(), desktop::wheel::Now(), delta, ReadAvatarView)) return false;
+    output[0] = 0;
+    output[1] = delta;
+    return true;
+}
+
+void SRDMUpdateWheel(bool allowed) {
+    if (!allowed) avatarWheel.cancel();
+    if (!wheelMotion.active() && !avatarWheel.active()) return;
+    const auto cursor = SRDMRequestedCursor();
+    if (!allowed || !cursor.known || !cursor.visible || cursor.locked || !SRDMGameAcceptsKeyboard()) {
+        wheelMotion.cancel();
+        avatarWheel.cancel();
+        return;
+    }
+    wheelMotion.frame(desktop::wheel::Now(), RouteWheel);
 }
 
 bool SRDMInstallGraphicsSettings(const mach_header_64 &header, intptr_t slide, const starrail::ClientProfile &client) {
@@ -643,14 +686,20 @@ bool SRDMInstallGraphicsSettings(const mach_header_64 &header, intptr_t slide, c
     if (saved >= 0 && static_cast<size_t>(saved) < RenderRatios.size()) renderSelection = saved;
 
     using Hook = starrail::UnityCodeHook;
+    const auto showEntry = addresses->updatedDropdown
+        ? Hook::Instructions{0xd10703ff, 0x6d142beb, 0x6d1523e9, 0xa9166ffc}
+        : Hook::Instructions{0xd105c3ff, 0x6d0f2beb, 0x6d1023e9, 0xa9116ffc};
+    const auto postEntry = addresses->updatedPostProcessing
+        ? Hook::Instructions{0xd10503ff, 0x6d0c2beb, 0x6d0d23e9, 0xa90e6ffc}
+        : Hook::Instructions{0xd10683ff, 0x6d122beb, 0x6d1323e9, 0xa9146ffc};
     std::array hooks{
         Hook(addresses->refresh, {0xd10103ff, 0xa90157f6, 0xa9024ff4, 0xa9037bfd}, (uintptr_t)Refresh),
-        Hook(addresses->show, {0xd105c3ff, 0x6d0f2beb, 0x6d1023e9, 0xa9116ffc}, (uintptr_t)Show),
+        Hook(addresses->show, showEntry, (uintptr_t)Show),
         Hook(addresses->setValue, {0xd100c3ff, 0xa9014ff4, 0xa9027bfd, 0x910083fd}, (uintptr_t)SetValue),
         Hook(addresses->disable, {0xa9bd57f6, 0xa9014ff4, 0xa9027bfd, 0x910083fd}, (uintptr_t)Disable),
         Hook(addresses->select, {0xa9bd57f6, 0xa9014ff4, 0xa9027bfd, 0x910083fd}, (uintptr_t)Select),
         Hook(addresses->applyCamera, {0xd10143ff, 0xa9015ff8, 0xa90257f6, 0xa9034ff4}, (uintptr_t)ApplyCameraSettings),
-        Hook(addresses->buildPostProcessing, {0xd10683ff, 0x6d122beb, 0x6d1323e9, 0xa9146ffc}, (uintptr_t)BuildPostProcessing),
+        Hook(addresses->buildPostProcessing, postEntry, (uintptr_t)BuildPostProcessing),
         Hook(addresses->configureCamera, {0xa9bb67fa, 0xa9015ff8, 0xa90257f6, 0xa9034ff4},
              (uintptr_t)ConfigureCameraScale),
     };

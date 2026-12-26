@@ -79,7 +79,10 @@ id ReceiveEvent(id event) {
         return nil;
     }
     if (flags & CommandMask) return event;
-    if (type == KeyDown && !Send<BOOL>(event, "isARepeat")) held.update(key, true, SendKey);
+    if (type == KeyDown && !Send<BOOL>(event, "isARepeat")) {
+        SRDMUpdateWheel(false);
+        held.update(key, true, SendKey);
+    }
     return nil;
 }
 

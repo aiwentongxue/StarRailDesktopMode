@@ -287,9 +287,12 @@ UnityImage FindVerifiedUnityImage() {
                 const auto code = starrail::UnityText(SRDMFindSection(*header, "__TEXT", "__text"), slide);
                 using namespace starrail::compatibility;
                 using desktop::compat::FindUnique;
-                const auto populate = FindUnique(code, TextPopulate);
+                if (code.words.empty() || version.empty() || build.empty()) return {};
+                // Text rendering changed in 4.8. Missing label support must not disable the mouse.
+                const auto modernText = FindUnique(code, TextPopulate48);
+                const auto populate = modernText ? modernText : FindUnique(code, TextPopulate);
                 const auto allocate = FindUnique(code, StringNew);
-                if (!populate || !allocate) return {};
+                if (!allocate) return {};
                 static const std::string gameVersion(version);
                 static const std::string gameBuild(build);
                 static const std::u16string prefix = [mainland] {
@@ -301,7 +304,7 @@ UnityImage FindVerifiedUnityImage() {
                 static const starrail::ClientProfile adaptive{
                     mainland ? starrail::ClientRegion::mainland : starrail::ClientRegion::international,
                     mainland ? starrail::China470.bundleID : starrail::International470.bundleID,
-                    gameVersion, gameBuild, uuid, *allocate, code.at(*allocate).value_or(0), *populate, prefix, true,
+                    gameVersion, gameBuild, uuid, *allocate, code.at(*allocate).value_or(0), populate.value_or(0), prefix, true,
                 };
                 return {header, slide, &adaptive};
             }
@@ -331,7 +334,7 @@ bool SRDMGameAcceptsKeyboard() {
            !IsEditing(window) && !desktop::TextInputFocused() && ForegroundMetalView();
 }
 
-bool SRDMGameReceivesScroll(id event) {
+bool SRDMGameReceivesScroll(id event, desktop::WheelInput &input) {
     id window = GameInputWindow();
     id target = Send(event, "window");
     if (!window || (target && target != window)) return false;
@@ -340,8 +343,15 @@ bool SRDMGameReceivesScroll(id event) {
     UIView *view = ForegroundMetalView();
     const auto top = CGRectGetMaxY(Send<CGRect>(screens.firstObject, "frame"));
     const auto bounds = ScreenViewport(window, view, top);
-    const auto location = Send<CGPoint>(NSClassFromString(@"NSEvent"), "mouseLocation");
-    return GameReceivesPointerAt(view, bounds, {location.x, top - location.y});
+    // Use the wheel event's own position, even when another motion event has already arrived.
+    const auto location = target ? Send<CGPoint>(window, "convertPointToScreen:", Send<CGPoint>(event, "locationInWindow"))
+                                 : Send<CGPoint>(NSClassFromString(@"NSEvent"), "mouseLocation");
+    const starrail::Point point{location.x, top - location.y};
+    if (!GameReceivesPointerAt(view, bounds, point)) return false;
+    input.x = (point.x - bounds.x) / bounds.width;
+    input.y = 1.0 - (point.y - bounds.y) / bounds.height;
+    input.heightPoints = bounds.height;
+    return true;
 }
 
 @interface SRDMPlayCoverHost : NSObject
@@ -450,6 +460,7 @@ bool SRDMGameReceivesScroll(id event) {
 
 - (void)lostFocus:(NSNotification *)notification {
     (void)notification;
+    SRDMUpdateWheel(false);
     _radialHeld = false;
     _radialReleaseUntil = 0;
     SRDMSetRadialPosition(false, CGPointZero);
@@ -657,7 +668,10 @@ bool SRDMGameReceivesScroll(id event) {
 
 - (void)frame:(CADisplayLink *)displayLink {
     (void)displayLink;
-    if (_desktopLayout) [self updatePointer];
+    if (_desktopLayout) {
+        [self updatePointer];
+        SRDMUpdateWheel(!_radialHeld && !_playToolsCursorHidden);
+    }
     SRDMUpdateGraphicsSettings();
     if (!_diagnosticsEnabled) return;
     SRDMSampleGraphics((CAMetalLayer *)ForegroundMetalView().layer);

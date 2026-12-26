@@ -3,6 +3,7 @@
 
 #include "AdaptiveCompatibility.hpp"
 #include "DesktopState.hpp"
+#include "MacWheel.hpp"
 #include "UnityCodeHooks.hpp"
 #include <array>
 #include <bitset>
@@ -133,22 +134,24 @@ void GetScrollDelta(float *output) {
             return;
         }
     }
+    if (NSThread.isMainThread && SRDMReadAvatarScroll(frameCount, output)) return;
     originalScroll(output);
 }
 
 id ReceiveScroll(id event) {
     if (!SRDMGameAcceptsKeyboard()) return event;
     const auto cursor = SRDMRequestedCursor();
-    const double delta = ReadEvent<CGFloat>(event, "scrollingDeltaY");
-    const bool precise = ReadEvent<BOOL>(event, "hasPreciseScrollingDeltas");
-    if (cursor.known && cursor.visible && !cursor.locked && delta != 0 &&
-        ReadEvent<NSUInteger>(event, "momentumPhase") == 0 && SRDMGameReceivesScroll(event) &&
-        SRDMZoomOpenMap(delta, precise, ReadEvent<BOOL>(event, "isDirectionInvertedFromDevice"))) return nil;
+    const desktop::wheel::MacWheel wheel(event);
+    if (cursor.known && cursor.visible && !cursor.locked && (wheel.y != 0 || wheel.momentum)) {
+        desktop::WheelInput input{0, 0, 0, wheel.y, wheel.precise, wheel.inverted, wheel.momentum};
+        if (SRDMGameReceivesScroll(event, input) && SRDMRouteWheel(input)) return nil;
+    }
     std::lock_guard lock(motionLock);
     if (!captured || cursor.visible) return event;
-    const double multiplier = precise ? 1.0 / 16.0 : 1.0;
-    scroll.add(ReadEvent<CGFloat>(event, "scrollingDeltaX") * multiplier,
-               ReadEvent<CGFloat>(event, "scrollingDeltaY") * multiplier);
+    // Exploration eases camera movement in game. Sending extra frames here
+    // would also repeat discrete actions such as switching interaction items.
+    const double horizontal = wheel.precise ? wheel.x / 16.0 : wheel.x;
+    scroll.add(horizontal, desktop::ExplorationWheel(wheel.y, wheel.precise));
     return nil;
 }
 
@@ -169,6 +172,7 @@ id ReceiveEvent(id event) {
         Accumulate(event);
         return event;
     }
+    if (down) SRDMUpdateWheel(false);
     // The monitor and capture changes both run on the main thread.
     if (!captured || SRDMRequestedCursor().visible) return event;
     const auto button = ReadEvent<NSUInteger>(event, "buttonNumber");

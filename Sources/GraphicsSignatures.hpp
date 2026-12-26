@@ -147,4 +147,63 @@ inline constexpr std::array SpotWriteBarrierWords{
 };
 inline constexpr Signature SpotWriteBarrier{0, 1, SpotWriteBarrierWords};
 
+inline constexpr std::array RefreshDropdown48Words{
+    Instruction{0xd10103ff, 0xffffffff}, Instruction{0xa90157f6, 0xffffffff}, Instruction{0xa9024ff4, 0xffffffff},
+    Instruction{0xa9037bfd, 0xffffffff}, Instruction{0x9100c3fd, 0xffffffff}, Instruction{0xaa0003f3, 0xffffffff},
+    Instruction{0x90000008, 0x9f00001f}, Instruction{0x91000108, 0xffc003ff}, Instruction{0x91400109, 0xffc003ff},
+    Instruction{0xf9400120, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff}, Instruction{0x34000008, 0xff00001f},
+    Instruction{0xf9409e68, 0xffffffff}, Instruction{0xb4000008, 0xff00001f}, Instruction{0xf9400915, 0xffffffff},
+    Instruction{0xb4000015, 0xff00001f}, Instruction{0xb9401aa8, 0xffffffff}, Instruction{0x71000502, 0xffffffff},
+    Instruction{0x5400022b, 0xffffffff}, Instruction{0xb9413260, 0xffffffff},
+};
+inline constexpr Signature RefreshDropdown48{0, 12, RefreshDropdown48Words};
+
+inline constexpr std::array OpenDropdown48Words{
+    Instruction{0xd10703ff, 0xffffffff}, Instruction{0x6d142beb, 0xffffffff}, Instruction{0x6d1523e9, 0xffffffff},
+    Instruction{0xa9166ffc, 0xffffffff}, Instruction{0xa91767fa, 0xffffffff}, Instruction{0xa9185ff8, 0xffffffff},
+    Instruction{0xa91957f6, 0xffffffff}, Instruction{0xa91a4ff4, 0xffffffff}, Instruction{0xa91b7bfd, 0xffffffff},
+    Instruction{0x9106c3fd, 0xffffffff}, Instruction{0xaa0003f3, 0xffffffff}, Instruction{0x90000008, 0x9f00001f},
+    Instruction{0xf9400108, 0xffc003ff}, Instruction{0xf9400108, 0xffffffff}, Instruction{0xf81783a8, 0xffffffff},
+    Instruction{0x90000008, 0x9f00001f}, Instruction{0x91000108, 0xffc003ff}, Instruction{0x52800009, 0xffe0001f},
+    Instruction{0x38696908, 0xffffffff}, Instruction{0x36000008, 0xfff8001f}, Instruction{0xa934ffbf, 0xffffffff},
+    Instruction{0xa933ffbf, 0xffffffff}, Instruction{0xa90dffff, 0xffffffff}, Instruction{0xa90cffff, 0xffffffff},
+    Instruction{0xa90bffff, 0xffffffff}, Instruction{0xb81703bf, 0xffffffff}, Instruction{0xf81683bf, 0xffffffff},
+    Instruction{0xf9005bff, 0xffffffff}, Instruction{0xb900abff, 0xffffffff}, Instruction{0xa909ffff, 0xffffffff},
+    Instruction{0xaa1303e0, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x340066a0, 0xffffffff},
+    Instruction{0xaa1303e0, 0xffffffff}, Instruction{0x94000000, 0xfc000000}, Instruction{0x34006640, 0xffffffff},
+    Instruction{0xf940ae68, 0xffffffff}, Instruction{0xb40000a8, 0xffffffff},
+};
+inline constexpr Signature OpenDropdown48{0, 22, OpenDropdown48Words};
+
+inline constexpr std::array BuildDesktopPostProcessing48Words{
+    Instruction{0xd10503ff, 0xffffffff}, Instruction{0x6d0c2beb, 0xffffffff}, Instruction{0x6d0d23e9, 0xffffffff},
+    Instruction{0xa90e6ffc, 0xffffffff}, Instruction{0xa90f67fa, 0xffffffff}, Instruction{0xa9105ff8, 0xffffffff},
+    Instruction{0xa91157f6, 0xffffffff}, Instruction{0xa9124ff4, 0xffffffff}, Instruction{0xa9137bfd, 0xffffffff},
+    Instruction{0x9104c3fd, 0xffffffff}, Instruction{0xaa0103f3, 0xffffffff}, Instruction{0xaa0003f4, 0xffffffff},
+    Instruction{0x4f00e400, 0xffffffff}, Instruction{0xad0503e0, 0xffffffff}, Instruction{0x3d8027e0, 0xffffffff},
+    Instruction{0x90000018, 0x9f00001f}, Instruction{0x91000318, 0xffc003ff}, Instruction{0x91400308, 0xffc003ff},
+    Instruction{0xf9400100, 0xffc003ff}, Instruction{0x3942fc08, 0xffffffff},
+};
+inline constexpr Signature BuildDesktopPostProcessing48{0, 2, BuildDesktopPostProcessing48Words};
+
+inline constexpr std::array RoundDesktopScene48Words{
+    Instruction{0xd100c3ff, 0xffffffff}, Instruction{0x6d0123e9, 0xffffffff}, Instruction{0xa9027bfd, 0xffffffff},
+    Instruction{0x910083fd, 0xffffffff}, Instruction{0x4ea01c08, 0xffffffff}, Instruction{0x1e22c009, 0xffffffff},
+    Instruction{0x910023e0, 0xffffffff}, Instruction{0x4ea91d20, 0xffffffff}, Instruction{0x94000000, 0xfc000000},
+    Instruction{0xfd4007e1, 0xffffffff}, Instruction{0x1e7c1002, 0xffffffff}, Instruction{0x1e622923, 0xffffffff},
+    Instruction{0x1e64c063, 0xffffffff}, Instruction{0x9e780028, 0xffffffff}, Instruction{0x1e7e1004, 0xffffffff},
+    Instruction{0x1e642824, 0xffffffff}, Instruction{0xf240011f, 0xffffffff}, Instruction{0x1e640c24, 0xffffffff},
+    Instruction{0x1e622000, 0xffffffff}, Instruction{0x1e641c62, 0xffffffff}, Instruction{0x1e6c1003, 0xffffffff},
+    Instruction{0x1e632924, 0xffffffff}, Instruction{0x1e654084, 0xffffffff}, Instruction{0x1e6e1005, 0xffffffff},
+    Instruction{0x1e652825, 0xffffffff}, Instruction{0xf240011f, 0xffffffff}, Instruction{0x1e650c21, 0xffffffff},
+    Instruction{0x1e632000, 0xffffffff}, Instruction{0x1e611c80, 0xffffffff}, Instruction{0x1e202108, 0xffffffff},
+    Instruction{0x1e60bc40, 0xffffffff}, Instruction{0x1e780008, 0xffffffff}, Instruction{0xd2effe09, 0xffffffff},
+    Instruction{0x9e670121, 0xffffffff}, Instruction{0x1e612000, 0xffffffff}, Instruction{0x1a8803e0, 0xffffffff},
+    Instruction{0xa9427bfd, 0xffffffff}, Instruction{0x6d4123e9, 0xffffffff}, Instruction{0x9100c3ff, 0xffffffff},
+    Instruction{0xd65f03c0, 0xffffffff}, Instruction{0x1e202008, 0xffffffff}, Instruction{0x1e2e1000, 0xffffffff},
+    Instruction{0x1e3e1001, 0xffffffff}, Instruction{0x1e20bc20, 0xffffffff}, Instruction{0xd65f03c0, 0xffffffff},
+    Instruction{0x1e212000, 0xffffffff}, Instruction{0x540000a4, 0xffffffff}, Instruction{0x1e222000, 0xffffffff},
+};
+inline constexpr Signature RoundDesktopScene48{0, 31, RoundDesktopScene48Words};
+
 } // namespace starrail::compatibility
